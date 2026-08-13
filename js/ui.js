@@ -29,34 +29,41 @@ function addFiles(files) {
     if (rejected.length) toast(`不是浏览器支持的图片格式（HEIC/RAW 请先转 JPG）：${rejected.slice(0, 3).join("、")}${rejected.length > 3 ? "…" : ""}`);
     return;
   }
-  pushHistory();
+  const loaded = new Array(good.length);
   let pending = good.length;
   const finish = () => {
     if (--pending > 0) return;
     const bad = [...rejected, ...failed];
     if (bad.length) toast(`${bad.length} 个文件无法读取（HEIC/RAW 请先转 JPG）：${bad.slice(0, 3).join("、")}${bad.length > 3 ? "…" : ""}`);
-    if (state.layers.length && $("autoOnAdd").checked) autoLayout(false);
+    const successful = loaded.filter(Boolean);
+    if (successful.length) {
+      pushHistory();
+      for (const layer of successful) {
+        const k = Math.min(state.W * 0.45 / layer.nw, state.H * 0.45 / layer.nh);
+        const i = state.layers.length;
+        layer.w = layer.nw * k; layer.h = layer.nh * k;
+        layer.x = 40 + (i % 6) * 36;
+        layer.y = Math.max(40, state.H - layer.h - 40);
+        state.layers.push(layer);
+      }
+      selection = [successful[successful.length - 1]];
+    }
+    if (successful.length && $("autoOnAdd").checked) autoLayout(false);
     updateSelUI(); updateLayerList(); render();
   };
-  for (const f of good) {
+  good.forEach((f, fileIndex) => {
     const url = URL.createObjectURL(f);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
       const nw = img.naturalWidth, nh = img.naturalHeight;
-      const k = Math.min(state.W * 0.45 / nw, state.H * 0.45 / nh);
-      const i = state.layers.length;
-      const w = nw * k, h = nh * k;
       const layer = {
         img, preview: null, pk: 1, nw, nh, name: f.name,
-        // 新图放到底部、底边对齐，横向错开：阅读顺序排最后，不打断现有排版
-        x: 40 + (i % 6) * 36, y: Math.max(40, state.H - h - 40),
-        w, h,
+        x: 0, y: 0, w: 0, h: 0,
         sx: 0, sy: 0, sw: nw, sh: nh,
         radius: null, opacity: 1, reflect: false,
       };
-      state.layers.push(layer);
-      selection = [layer];
+      loaded[fileIndex] = layer;
       makePreview(layer, f);
       finish();
     };
@@ -66,7 +73,7 @@ function addFiles(files) {
       finish();
     };
     img.src = url;
-  }
+  });
 }
 
 /* ---------- 自动排列（算法在 layout.js，这里只负责选算法与说明） ---------- */
@@ -274,16 +281,14 @@ $("fitH").onclick = () => {
   setCanvasSize(right - left + 2 * M, bottom - top + 2 * M, false);
 };
 
-$("gap").oninput = () => {
-  state.gap = +$("gap").value;
-  $("gapV").textContent = state.gap;
-  if (state.layers.length) { pushHistory("gap"); autoLayout(false); }
-};
-$("margin").oninput = () => {
-  state.margin = +$("margin").value;
-  $("marginV").textContent = state.margin;
-  if (state.layers.length) { pushHistory("margin"); autoLayout(false); }
-};
+function updateLayoutSpacing(key) {
+  if (state.layers.length) pushHistory(key);
+  state[key] = +$(key).value;
+  $(`${key}V`).textContent = state[key];
+  if (state.layers.length) autoLayout(false);
+}
+$("gap").oninput = () => updateLayoutSpacing("gap");
+$("margin").oninput = () => updateLayoutSpacing("margin");
 $("autoBtn").onclick = () => autoLayout();
 $("addBtn").onclick = () => $("file").click();
 $("file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };

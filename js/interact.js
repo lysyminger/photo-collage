@@ -47,6 +47,11 @@ function doSwap(a, b, a0) {
   [state.layers[i], state.layers[j]] = [state.layers[j], state.layers[i]];
 }
 
+function dragModeFor(single, cropped, e) {
+  const autoPan = e.pointerType === "mouse" && cropped;
+  return (single && !e.altKey && (panMode || autoPan)) ? "pan" : "move";
+}
+
 stage.addEventListener("pointerdown", e => {
   if (e.button !== 0) return;
   coarse = e.pointerType === "touch";
@@ -69,8 +74,8 @@ stage.addEventListener("pointerdown", e => {
       if (!isSel(l)) selection = [l];      // 点中已选成员则整组一起拖
       const single = selection.length === 1;
       const cropped = l.sw < l.nw || l.sh < l.nh;   // 被裁过＝有隐藏内容可平移（如网格格子里铺满）
-      // 构图优先：单选、非 Alt，且（构图模式开 或 图被裁过）→ 图内拖动=平移选焦点；否则移动
-      const mode = (single && !e.altKey && (panMode || cropped)) ? "pan" : "move";
+      // 鼠标保留“裁切图默认平移、Alt 移动”；触屏/笔则由构图模式开关明确切换。
+      const mode = dragModeFor(single, cropped, e);
       drag = {
         mode, p0: p, l, s0: { ...l },
         group: selection.map(m => ({ m, x0: m.x, y0: m.y })),

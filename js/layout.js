@@ -1,12 +1,22 @@
 /* layout.js — 自动排列算法（多算法可选）
-   每个算法都在「局部坐标系（左上角 0,0）」里摆好图层，再由 fitBox 统一收尾：
-   - fill=true  铺满：等比放大到占满画布（可能裁掉超出部分），不留白
-   - fill=false 适应：等比缩放到完整放进画布、居中（可能留白）
-   grid 用「最后一行拉宽铺满」保证整幅始终满画布；justified 逐行居中、行为不变。 */
+   fill=true 时优先铺满可用区域，并在照片框内部裁切；完整照片框不得被推出画布。
+   fill=false 时保留当前取景比例，把全部照片框放进画布并居中。 */
 "use strict";
 
 // 保留用户已做的裁切比例（未裁切时即原始宽高比）
 const lAR = l => l.sw / l.sh;
+const MIN_LAYOUT_SIZE = 1;
+
+// 在极小画布或图片很多时自动收紧间距，避免格子宽高变成 0 或负数。
+function safeGap(gap, ...axes) {
+  let result = Math.max(0, gap);
+  for (const [span, slots] of axes) {
+    if (slots <= 1) continue;
+    const limit = (span - slots * MIN_LAYOUT_SIZE) / (slots - 1);
+    result = Math.min(result, Math.max(0, limit));
+  }
+  return result;
+}
 
 const LAYOUTS = {
   justified: {
@@ -51,12 +61,19 @@ function autoLayout(pushHist = true) {
   const ls0 = state.layers;
   if (!ls0.length) return toast("先添加照片");
   if (pushHist) pushHistory();
-  const M = state.margin, gap = state.gap;
-  const W = Math.max(50, state.W - 2 * M), H = Math.max(50, state.H - 2 * M);
   const algo = $("layoutAlgo") ? $("layoutAlgo").value : "justified";
+  const maxMargin = Math.max(0, Math.floor((Math.min(state.W, state.H) - 50) / 2));
+  const M = clamp(state.margin, 0, maxMargin);
+  if (M !== state.margin) {
+    state.margin = M;
+    if ($("margin")) $("margin").value = M;
+    if ($("marginV")) $("marginV").textContent = M;
+  }
+  const gap = state.gap;
+  const W = state.W - 2 * M, H = state.H - 2 * M;
   const fill = $("fillOn") ? $("fillOn").checked : true;
   // 按当前画布上的「阅读顺序」排一份副本再套算法，手动拖动/交换后的顺序得以保留
-  const ls = [...ls0].sort(readingOrder);
+  const ls = [...ls0].sort(algo === "masonry" ? masonryReadingOrder : readingOrder);
   (LAYOUTS[algo] || LAYOUTS.justified).fn(ls, { W, H, gap, M, fill });
   render();
 }
@@ -69,7 +86,13 @@ function readingOrder(a, b) {
   return (a.x + a.w / 2) - (b.x + b.w / 2);
 }
 
-// 求包围盒 → fill ? 铺满(cover) : 适应(contain) → 居中 → 加边距偏移
+// 瀑布流按顶部位置读取；其贪心放置的顶部坐标单调递增，因此重复排列保持稳定。
+function masonryReadingOrder(a, b) {
+  const dy = a.y - b.y;
+  return dy !== 0 ? dy : a.x - b.x;
+}
+
+// 求包围盒 → 安全缩放到画布内 → 居中 → 加边距偏移
 function fitBox(ls, W, H, M, fill) {
   if (!ls.length) return;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -78,7 +101,9 @@ function fitBox(ls, W, H, M, fill) {
     maxX = Math.max(maxX, l.x + l.w); maxY = Math.max(maxY, l.y + l.h);
   }
   const bw = maxX - minX, bh = maxY - minY;
-  const f = fill ? Math.max(W / bw, H / bh) : Math.min(1, W / bw, H / bh);
+  if (!(bw > 0) || !(bh > 0)) return;
+  // fill 只负责把整体尽量放大，不能再用 cover 把完整照片框推出画布。
+  const f = fill ? Math.min(W / bw, H / bh) : Math.min(1, W / bw, H / bh);
   const ox = M + (W - bw * f) / 2 - minX * f;
   const oy = M + (H - bh * f) / 2 - minY * f;
   for (const l of ls) { l.x = l.x * f + ox; l.y = l.y * f + oy; l.w *= f; l.h *= f; }
@@ -107,12 +132,33 @@ function layoutJustified(ls, { W, H, gap, M, fill }) {
   }
   if (row.length) rows.push({ row, sumAR, last: true });
 
+  gap = safeGap(gap, [H, rows.length], ...rows.map(r => [W, r.row.length]));
+
+  const naturalHeights = rows.map(r => (W - gap * (r.row.length - 1)) / r.sumAR);
+  if (fill) {
+    const usableH = H - gap * (rows.length - 1);
+    const totalNaturalH = naturalHeights.reduce((a, h) => a + h, 0);
+    let y = M;
+    rows.forEach((r, ri) => {
+      const h = usableH * naturalHeights[ri] / totalNaturalH;
+      const usableW = W - gap * (r.row.length - 1);
+      let x = M;
+      for (const l of r.row) {
+        const w = usableW * lAR(l) / r.sumAR;
+        l.x = x; l.y = y; l.w = w; l.h = h;
+        coverTo(l, w / h);
+        x += w + gap;
+      }
+      y += h + gap;
+    });
+    return;
+  }
+
   let y = 0;
-  for (const r of rows) {
+  rows.forEach((r, ri) => {
     const gaps = gap * (r.row.length - 1);
-    let h = (W - gaps) / r.sumAR;
-    // 「铺满」时最后一行也拉满整行宽度，底部不留空；「适应」时才不强拉满
-    if (r.last && !fill) h = Math.min(h, targetH * 1.15);
+    let h = naturalHeights[ri];
+    if (r.last) h = Math.min(h, targetH * 1.15);
     let x = 0;
     for (const l of r.row) {
       l.x = x; l.y = y; l.h = h; l.w = h * lAR(l);
@@ -120,12 +166,12 @@ function layoutJustified(ls, { W, H, gap, M, fill }) {
     }
     r.rowW = x - gap;
     y += h + gap;
-  }
+  });
   const totalH = y - gap;
 
-  // fill：铺满两个方向（最宽行补满宽、总高补满高，f≥1 溢出部分居中裁掉）；fit：只缩不放
+  // 适应模式只缩不放，并保持每张照片现有的取景比例。
   const bw = Math.max(...rows.map(r => r.rowW));
-  const f = fill ? Math.max(W / bw, H / totalH) : Math.min(1, H / totalH);
+  const f = Math.min(1, W / bw, H / totalH);
   const oy = M + (H - totalH * f) / 2;
   for (const r of rows) {
     const ox = M + (W - r.rowW * f) / 2;
@@ -141,6 +187,7 @@ function layoutGrid(ls, { W, H, gap, M, fill }) {
   const n = ls.length;
   const cols = clamp(Math.round(Math.sqrt(n * W / H)), 1, n);
   const rows = Math.ceil(n / cols);
+  gap = safeGap(gap, [W, cols], [H, rows]);
   const colW = (W - (cols - 1) * gap) / cols;
   const rowH = (H - (rows - 1) * gap) / rows;
   const lastCount = n % cols || cols;
@@ -148,17 +195,17 @@ function layoutGrid(ls, { W, H, gap, M, fill }) {
   ls.forEach((l, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const w = r === rows - 1 ? wideLast : colW;
-    l.x = c * (w + gap); l.y = r * (rowH + gap);
+    l.x = M + c * (w + gap); l.y = M + r * (rowH + gap);
     l.w = w; l.h = rowH;
     coverTo(l, w / rowH);
   });
-  fitBox(ls, W, H, M, fill);
 }
 
 // 3) 瀑布流 · 等宽列：贪心放进当前最短的列
 function layoutMasonry(ls, { W, H, gap, M, fill }) {
   const n = ls.length;
   const cols = clamp(Math.round(Math.sqrt(n * W / H)), 1, Math.min(5, n));
+  gap = safeGap(gap, [W, cols]);
   const colW = (W - (cols - 1) * gap) / cols;
   const colX = Array.from({ length: cols }, (_, c) => c * (colW + gap));
   const colH = new Array(cols).fill(0);
@@ -174,6 +221,7 @@ function layoutMasonry(ls, { W, H, gap, M, fill }) {
 
 // 4) 单行横排：天然只占满宽度，竖向居中（不参与铺满，避免把照片裁成竖条）
 function layoutRow(ls, { W, H, gap, M }) {
+  gap = safeGap(gap, [W, ls.length]);
   const sumAR = ls.reduce((a, l) => a + lAR(l), 0);
   const h = (W - (ls.length - 1) * gap) / sumAR;
   let x = 0;
@@ -186,6 +234,7 @@ function layoutRow(ls, { W, H, gap, M }) {
 
 // 5) 单列竖排：天然只占满高度，横向居中（不参与铺满，避免把照片裁成横条）
 function layoutColumn(ls, { W, H, gap, M }) {
+  gap = safeGap(gap, [H, ls.length]);
   const sumInvAR = ls.reduce((a, l) => a + 1 / lAR(l), 0);
   const w = (H - (ls.length - 1) * gap) / sumInvAR;
   let y = 0;
@@ -207,6 +256,7 @@ function justifiedNatural(ls, W, gap) {
     if (sumAR * targetH >= W) { rows.push({ row, sumAR }); row = []; sumAR = 0; }
   }
   if (row.length) rows.push({ row, sumAR, last: true });
+  gap = safeGap(gap, ...rows.map(r => [W, r.row.length]));
   let y = 0;
   for (const r of rows) {
     const gaps = gap * (r.row.length - 1);
@@ -226,8 +276,19 @@ function layoutSplit(ls, { W, H, gap, M, fill }, landscapeTop) {
     else bottom.push(l);
   }
   if (!top.length || !bottom.length) return layoutJustified(ls, { W, H, gap, M, fill });
+  const sectionGap = safeGap(gap, [H, 2]);
+  if (fill) {
+    const usableH = H - sectionGap;
+    const topBoxH = usableH * top.length / ls.length;
+    const bottomBoxH = usableH - topBoxH;
+    layoutJustified(top, { W, H: topBoxH, gap, M: 0, fill: true });
+    layoutJustified(bottom, { W, H: bottomBoxH, gap, M: 0, fill: true });
+    for (const l of top) { l.x += M; l.y += M; }
+    for (const l of bottom) { l.x += M; l.y += M + topBoxH + sectionGap; }
+    return;
+  }
   const topH = justifiedNatural(top, W, gap);
   const bottomH = justifiedNatural(bottom, W, gap);
-  for (const l of bottom) l.y += topH + gap;   // 底栏下移到顶栏之下
-  fitBox([...top, ...bottom], W, H, M, fill);
+  for (const l of bottom) l.y += topH + sectionGap;   // 底栏下移到顶栏之下
+  fitBox([...top, ...bottom], W, H, M, false);
 }
