@@ -24,9 +24,33 @@ function clampPos(l) {
   l.y = clamp(l.y, -l.h * 0.8, state.H - l.h * 0.2);
 }
 
+// 拖拽交换：返回拖拽图中心压到的、且方向相同（横↔横、竖↔竖、方↔方）的目标图层
+function findSwapTarget(l) {
+  const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
+  for (let i = state.layers.length - 1; i >= 0; i--) {
+    const o = state.layers[i];
+    if (o === l) continue;
+    if (cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) {
+      return orientationOf(o) === orientationOf(l) ? o : null;
+    }
+  }
+  return null;
+}
+// 交换两者位置（中心互换，各自保持尺寸不变形），并同步交换图层顺序
+function doSwap(a, b, a0) {
+  const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;     // b 未动，仍是原位
+  const acx = a0.x + a0.w / 2, acy = a0.y + a0.h / 2; // a 的原始中心（拖拽前）
+  a.x = bcx - a.w / 2; a.y = bcy - a.h / 2;
+  b.x = acx - b.w / 2; b.y = acy - b.h / 2;
+  clampPos(a); clampPos(b);
+  const i = state.layers.indexOf(a), j = state.layers.indexOf(b);
+  [state.layers[i], state.layers[j]] = [state.layers[j], state.layers[i]];
+}
+
 stage.addEventListener("pointerdown", e => {
   if (e.button !== 0) return;
   coarse = e.pointerType === "touch";
+  swapTarget = null;
   const p = mpos(e);
   const prim = primarySel();
   if (prim) {
@@ -43,10 +67,15 @@ stage.addEventListener("pointerdown", e => {
       selection = isSel(l) ? selection.filter(m => m !== l) : [...selection, l];
     } else {
       if (!isSel(l)) selection = [l];      // 点中已选成员则整组一起拖
+      const single = selection.length === 1;
+      const cropped = l.sw < l.nw || l.sh < l.nh;   // 被裁过＝有隐藏内容可平移（如网格格子里铺满）
+      // 构图优先：单选、非 Alt，且（构图模式开 或 图被裁过）→ 图内拖动=平移选焦点；否则移动
+      const mode = (single && !e.altKey && (panMode || cropped)) ? "pan" : "move";
       drag = {
-        mode: (e.altKey || panMode) ? "pan" : "move", p0: p, l, s0: { ...l },
+        mode, p0: p, l, s0: { ...l },
         group: selection.map(m => ({ m, x0: m.x, y0: m.y })),
         pushed: false,
+        swap: single && mode === "move",   // 仅单选且处于移动时，拖到同类图上可交换
       };
     }
   } else {
@@ -71,6 +100,7 @@ window.addEventListener("pointermove", e => {
       g.m.x = g.x0 + dx; g.m.y = g.y0 + dy;
       clampPos(g.m);
     }
+    swapTarget = drag.swap ? findSwapTarget(l) : null;   // 拖到同类图上高亮、松手交换
   } else if (drag.mode === "scale") {
     scaleCorner(l, s0, drag.h, p);
   } else if (drag.mode === "crop") {
@@ -97,7 +127,8 @@ function marqueeRect() {
 
 function endDrag() {
   if (!drag) return;
-  drag = null; guides = [];
+  if (drag.mode === "move" && swapTarget) doSwap(drag.l, swapTarget, drag.s0);
+  drag = null; guides = []; swapTarget = null;
   updateLayerList(); render();
 }
 window.addEventListener("pointerup", endDrag);

@@ -48,14 +48,27 @@
       <label>模糊</label><input type="range" id="bgBlur" min="0" max="60" value="20">
       <span id="bgBlurV" class="v">20</span>
     </div>
-    <button id="fitH">高度适应内容</button>
+    <button id="fitH">适应内容（宽高）</button>
   </section>
 
   <section>
     <h2>图片</h2>
     <button class="primary" id="addBtn">＋ 添加图片</button>
     <input type="file" id="file" accept="image/*" multiple hidden>
+    <div class="row">
+      <label for="layoutAlgo">算法</label>
+      <select id="layoutAlgo">
+        <option value="justified">等高行 · 杂志式</option>
+        <option value="grid">等大网格</option>
+        <option value="masonry">瀑布流 · 等宽列</option>
+        <option value="topLandscape">上横下竖</option>
+        <option value="topPortrait">上竖下横</option>
+        <option value="row">单行横排</option>
+        <option value="column">单列竖排</option>
+      </select>
+    </div>
     <button id="autoBtn">✦ 自动排列</button>
+    <p class="hint" id="algoHint"></p>
     <div class="btn-half">
       <button id="undoBtn" disabled>↩ 撤销</button>
       <button id="redoBtn" disabled>↪ 重做</button>
@@ -69,6 +82,7 @@
       <span id="marginV" class="v">0</span>
     </div>
     <label class="check"><input type="checkbox" id="autoOnAdd" checked>添加后自动排列</label>
+    <label class="check"><input type="checkbox" id="fillOn" checked>填满画布（裁掉超出部分）</label>
     <div id="layerList"></div>
     <p class="hint">也可以直接把照片拖进右侧画布</p>
   </section>
@@ -113,8 +127,10 @@
     </div>
     <button id="panModeBtn">✥ 框内构图模式：关</button>
     <p class="hint">拖<b>角</b>＝等比缩放，拖<b>边</b>＝裁切构图<br>
-    <b>双击</b>＝照片铺满当前框，<b>Alt+拖</b>＝框内移动画面<br>
-    （手机上用「框内构图模式」代替 Alt）<br>
+    <b>图内拖动</b>＝平移构图（被裁过的图，如网格格子）；<b>Alt+拖</b>＝移动图<br>
+    <b>双击</b>＝照片铺满当前框<br>
+    （手机上用「框内构图模式」切换构图/移动）<br>
+    <b>拖到同类图上</b>＝交换位置（横↔横、竖↔竖、方↔方，边缘绿亮后松手）<br>
     <b>Ctrl+点</b>＝多选 · 空白处拖拽＝框选（Shift 追加）<br>
     方向键微调 · Tab 切换 · Ctrl+A 全选 · Ctrl+Z 撤销</p>
   </section>
@@ -148,6 +164,7 @@
 <div id="toast" role="status"></div>
 
 <script src="js/core.js"></script>
+<script src="js/layout.js"></script>
 <script src="js/render.js"></script>
 <script src="js/interact.js"></script>
 <script src="js/ui.js"></script>

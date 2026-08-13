@@ -13,11 +13,14 @@ const state = {
 };
 let scale = 1;                       // 画布逻辑单位 → 屏幕像素
 let guides = [];                     // 吸附辅助线
+let swapTarget = null;               // 拖拽交换时高亮的目标图层（同类方向才可交换）
 let coarse = false;                  // 触屏指针（加大手柄命中区）
 let panMode = false;                 // 框内构图模式（触屏没有 Alt 键的替代开关）
 let drag = null;
 const dpr = window.devicePixelRatio || 1;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// 图片方向：横 / 竖 / 方（用原始宽高比判定，忽略后续裁切）
+const orientationOf = l => { const ar = l.nw / l.nh; return ar > 1.08 ? "landscape" : ar < 0.92 ? "portrait" : "square"; };
 
 let selection = [];                  // 选中图层（存引用；恰好一个时才显示手柄）
 const isSel = l => selection.includes(l);

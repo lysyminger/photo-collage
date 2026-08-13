@@ -46,10 +46,12 @@ function addFiles(files) {
       const nw = img.naturalWidth, nh = img.naturalHeight;
       const k = Math.min(state.W * 0.45 / nw, state.H * 0.45 / nh);
       const i = state.layers.length;
+      const w = nw * k, h = nh * k;
       const layer = {
         img, preview: null, pk: 1, nw, nh, name: f.name,
-        x: 40 + (i % 6) * 36, y: 40 + (i % 6) * 36,
-        w: nw * k, h: nh * k,
+        // 新图放到底部、底边对齐，横向错开：阅读顺序排最后，不打断现有排版
+        x: 40 + (i % 6) * 36, y: Math.max(40, state.H - h - 40),
+        w, h,
         sx: 0, sy: 0, sw: nw, sh: nh,
         radius: null, opacity: 1, reflect: false,
       };
@@ -67,53 +69,14 @@ function addFiles(files) {
   }
 }
 
-/* ---------- 自动排列（杂志式等高行布局，逐行居中） ---------- */
+/* ---------- 自动排列（算法在 layout.js，这里只负责选算法与说明） ---------- */
 
-function autoLayout(pushHist = true) {
-  const ls = state.layers;
-  if (!ls.length) return toast("先添加照片");
-  if (pushHist) pushHistory();
-  const gap = state.gap, M = state.margin;
-  const W = Math.max(50, state.W - 2 * M), H = Math.max(50, state.H - 2 * M);
-  const ar = l => l.sw / l.sh;                     // 保留用户已做的裁切比例
-  const totalAR = ls.reduce((a, l) => a + ar(l), 0);
-  const targetH = Math.sqrt((W * H) / totalAR);    // 让整体尽量铺满画布
-
-  const rows = [];
-  let row = [], sumAR = 0;
-  for (const l of ls) {
-    row.push(l); sumAR += ar(l);
-    if (sumAR * targetH >= W) { rows.push({ row, sumAR }); row = []; sumAR = 0; }
-  }
-  if (row.length) rows.push({ row, sumAR, last: true });
-
-  let y = 0;
-  for (const r of rows) {
-    const gaps = gap * (r.row.length - 1);
-    let h = (W - gaps) / r.sumAR;
-    if (r.last) h = Math.min(h, targetH * 1.15);   // 最后一行不强行拉满
-    let x = 0;
-    for (const l of r.row) {
-      l.x = x; l.y = y; l.h = h; l.w = h * ar(l);
-      x += l.w + gap;
-    }
-    r.rowW = x - gap;
-    y += h + gap;
-  }
-  const totalH = y - gap;
-
-  // 整体缩放到不超出画布；每行各自水平居中，整体垂直居中
-  const f = Math.min(1, H / totalH);
-  const oy = M + (H - totalH * f) / 2;
-  for (const r of rows) {
-    const ox = M + (W - r.rowW * f) / 2;
-    for (const l of r.row) {
-      l.x = l.x * f + ox; l.y = l.y * f + oy;
-      l.w *= f; l.h *= f;
-    }
-  }
-  render();
+function updateAlgoHint() {
+  const meta = LAYOUTS[$("layoutAlgo").value] || LAYOUTS.justified;
+  $("algoHint").textContent = meta.desc;
 }
+$("layoutAlgo").onchange = updateAlgoHint;
+updateAlgoHint();
 
 /* ---------- 选中图层操作 ---------- */
 
@@ -301,12 +264,14 @@ $("bgBlur").oninput = () => {
 $("fitH").onclick = () => {
   if (!state.layers.length) return toast("先添加照片");
   pushHistory();
+  const M = state.margin;
+  const left = Math.min(...state.layers.map(l => l.x));
+  const right = Math.max(...state.layers.map(l => l.x + l.w));
   const top = Math.min(...state.layers.map(l => l.y));
   const bottom = Math.max(...state.layers.map(l => l.y + l.h));
-  const M = state.margin;
-  for (const l of state.layers) l.y += M - top;      // 上下留白 = 边距
+  for (const l of state.layers) { l.x += M - left; l.y += M - top; }   // 四周留白 = 边距
   $("preset").value = "";
-  setCanvasSize(state.W, bottom - top + 2 * M, false);
+  setCanvasSize(right - left + 2 * M, bottom - top + 2 * M, false);
 };
 
 $("gap").oninput = () => {

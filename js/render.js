@@ -136,6 +136,19 @@ function render() {
     ctx.lineWidth = 2 / scale;
     for (const s of selection) ctx.strokeRect(s.x, s.y, s.w, s.h);
   }
+  // 拖拽交换目标：绿色发光边缘高亮
+  if (swapTarget) {
+    ctx.save();
+    ctx.shadowColor = "rgba(57, 217, 138, .75)";
+    ctx.shadowBlur = 14 / scale;
+    ctx.strokeStyle = "#39d98a";
+    ctx.lineWidth = 3.5 / scale;
+    ctx.strokeRect(swapTarget.x, swapTarget.y, swapTarget.w, swapTarget.h);
+    ctx.restore();
+    ctx.strokeStyle = "#0f8f56";
+    ctx.lineWidth = 1.5 / scale;
+    ctx.strokeRect(swapTarget.x, swapTarget.y, swapTarget.w, swapTarget.h);
+  }
   const prim = primarySel();
   if (prim) {
     const r = 5 / scale;
