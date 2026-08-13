@@ -243,3 +243,45 @@ test("touch and pen use the composition mode switch for cropped photos", () => {
   context.panMode = true;
   assert.equal(context.__mode(true, true, { pointerType: "touch", altKey: false }), "pan");
 });
+
+test("fill canvas is disabled by default and restore action is available", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.match(html, /id="restoreArrangeBtn"/);
+  const fillInput = html.match(/<input[^>]+id="fillOn"[^>]*>/);
+  assert.ok(fillInput, "fill canvas checkbox must exist");
+  assert.doesNotMatch(fillInput[0], /\schecked(?:\s|>|=)/);
+});
+
+test("restore action clears every crop, disables fill, and auto arranges", () => {
+  const source = fs.readFileSync(path.join(ROOT, "js/ui.js"), "utf8");
+  const fnSource = extractFunction(source, "restoreOriginalSizesAndArrange");
+  const fillOn = { checked: true };
+  const calls = { history: 0, layouts: [], layers: 0, toasts: [] };
+  const context = {
+    state: {
+      layers: [
+        { nw: 3000, nh: 2000, sx: 500, sy: 0, sw: 2000, sh: 2000 },
+        { nw: 2000, nh: 3000, sx: 0, sy: 400, sw: 2000, sh: 2200 },
+      ],
+    },
+    $: id => id === "fillOn" ? fillOn : null,
+    pushHistory: () => calls.history++,
+    autoLayout: pushHistory => calls.layouts.push(pushHistory),
+    updateLayerList: () => calls.layers++,
+    toast: message => calls.toasts.push(message),
+  };
+  vm.createContext(context);
+  vm.runInContext(fnSource + ";globalThis.__restore = restoreOriginalSizesAndArrange;", context);
+  context.__restore();
+  assert.equal(fillOn.checked, false);
+  assert.equal(calls.history, 1);
+  assert.deepEqual(calls.layouts, [false]);
+  assert.equal(calls.layers, 1);
+  assert.equal(calls.toasts.length, 1);
+  for (const layer of context.state.layers) {
+    assert.equal(layer.sx, 0);
+    assert.equal(layer.sy, 0);
+    assert.equal(layer.sw, layer.nw);
+    assert.equal(layer.sh, layer.nh);
+  }
+});

@@ -290,6 +290,19 @@ function updateLayoutSpacing(key) {
 $("gap").oninput = () => updateLayoutSpacing("gap");
 $("margin").oninput = () => updateLayoutSpacing("margin");
 $("autoBtn").onclick = () => autoLayout();
+function restoreOriginalSizesAndArrange() {
+  if (!state.layers.length) return toast("先添加照片");
+  pushHistory();
+  $("fillOn").checked = false;
+  for (const layer of state.layers) {
+    layer.sx = 0; layer.sy = 0;
+    layer.sw = layer.nw; layer.sh = layer.nh;
+  }
+  autoLayout(false);
+  updateLayerList();
+  toast("已恢复原始尺寸并重新排列");
+}
+$("restoreArrangeBtn").onclick = restoreOriginalSizesAndArrange;
 $("addBtn").onclick = () => $("file").click();
 $("file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
 $("undoBtn").onclick = undo;
